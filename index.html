@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>座標暗号ツール</title>
+    <!-- Tailwind CSSのCDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 使用するフォント（日本語対応のものを優先） */
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background-color: #f8f8f8; /* 非常に明るい背景 */
+        }
+        /* メインのボタンカラー */
+        .encode-btn {
+            background-color: #00838f; 
+        }
+        .encode-btn:hover {
+            background-color: #006064;
+        }
+        .decode-btn {
+            background-color: #43a047; 
+        }
+        .decode-btn:hover {
+            background-color: #2e7d32;
+        }
+        .key-btn {
+            background-color: #5d4037; 
+        }
+        .key-btn:hover {
+            background-color: #4e342e;
+        }
+        /* テキストエリアの見た目を調整 */
+        textarea {
+            resize: none;
+            line-height: 1.6;
+            min-height: 150px;
+        }
+        /* 暗号表のフォントを統一 */
+        .coordinate-table td, .coordinate-table th {
+            font-family: monospace, 'Noto Sans JP', sans-serif;
+        }
+        /* 編集可能なセル (座標名) */
+        .editable-coord {
+            cursor: pointer;
+            transition: background-color 0.15s;
+            border-radius: 4px;
+            padding: 2px 4px; 
+            display: inline-block;
+            line-height: 1.2;
+            min-width: 1ch; 
+            font-size: 0.8rem; /* 小さく */
+        }
+        .editable-coord:hover {
+            background-color: #e0f7fa; /* ホバーを強調 */
+        }
+        /* 編集中のスタイル */
+        .editing {
+            outline: 2px solid #00bcd4; /* シアン色の枠線で編集を強調 */
+            background-color: white;
+            padding: 0 2px;
+        }
+        /* 暗号表を小さく表示 */
+        .coordinate-table {
+            font-size: 0.75rem;
+        }
+        .coordinate-table td, .coordinate-table th {
+            padding: 4px 6px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app" class="min-h-screen p-4 flex flex-col items-center">
+        <!-- ヘッダー -->
+        <header class="w-full max-w-lg mb-6 pt-4">
+            <h1 class="text-3xl font-bold text-center text-gray-800">
+                座標暗号
+            </h1>
+            <p class="text-center text-gray-500 mt-1">平仮名/英数字 ⇄ 座標コード 変換ツール</p>
+        </header>
+
+        <main class="w-full max-w-lg bg-white p-6 rounded-xl shadow-2xl">
+            <!-- 入力/出力エリア -->
+            <section class="mb-4">
+                <label for="main_input_text" class="block text-lg font-semibold mb-2 text-gray-700">
+                    テキストを入力 (平仮名/英数字/記号 または 座標)
+                </label>
+                <textarea id="main_input_text"
+                    class="w-full p-4 border-2 border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 transition duration-150"
+                    placeholder="例: ひみつのメッセージ or A1 B2 C3"></textarea>
+            </section>
+
+            <!-- 操作ボタン -->
+            <div class="flex gap-4 mb-4">
+                <button id="convert_button" onclick="handleEncode()"
+                    class="flex-1 encode-btn text-white font-bold py-3 rounded-lg shadow-lg transition duration-200 hover:opacity-90 active:opacity-100 focus:outline-none focus:ring-4 focus:ring-teal-300">
+                    <span class="text-xl">暗号化 ➔</span>
+                </button>
+                <button id="decode_button" onclick="handleDecode()"
+                    class="flex-1 decode-btn text-white font-bold py-3 rounded-lg shadow-lg transition duration-200 hover:opacity-90 active:opacity-100 focus:outline-none focus:ring-4 focus:ring-green-300">
+                    <span class="text-xl">復号 ➔</span>
+                </button>
+            </div>
+            
+            <hr class="my-6 border-gray-200">
+
+            <!-- 結果エリア -->
+            <section class="mb-4">
+                <label class="block text-lg font-semibold mb-2 text-gray-700">
+                    変換結果
+                </label>
+                <div id="output_text"
+                    class="w-full p-4 bg-gray-100 border-2 border-gray-300 rounded-lg min-h-[70px] text-gray-800 whitespace-pre-wrap select-all text-xl tracking-wider font-mono break-all">
+                    <!-- 結果が表示されます -->
+                </div>
+            </section>
+
+            <!-- コピーボタン -->
+            <button id="copy_button" onclick="handleCopy()"
+                class="w-full bg-gray-500 text-white font-bold py-2 px-4 rounded-lg transition duration-150 hover:bg-gray-600 active:bg-gray-700 focus:outline-none focus:ring-4 focus:ring-gray-300"
+                disabled>
+                結果をコピー
+            </button>
+            
+            <!-- メッセージ表示エリア (エラーやコピー成功) -->
+            <div id="message_area" class="mt-4 text-center h-5"></div>
+        </main>
+        
+        <!-- ============================================== -->
+        <!-- 暗号キー設定エリア (折りたたみ可能) -->
+        <!-- ============================================== -->
+        <section class="w-full max-w-lg mt-8 p-4 bg-amber-50 border-4 border-teal-300 rounded-xl shadow-lg">
+            <h2 id="key_toggle" class="text-xl font-bold text-gray-800 cursor-pointer flex justify-between items-center" 
+                onclick="toggleKeyConfig()">
+                暗号キー (座標名) 設定 
+                <span id="toggle_icon" class="text-2xl transition duration-300">▼</span>
+            </h2>
+            
+            <div id="key_config_details" class="mt-4 hidden">
+                <!-- キー共有とロード -->
+                <div class="mb-4 p-3 bg-white border border-gray-300 rounded-lg">
+                    <p class="text-sm font-semibold text-gray-700 mb-1">
+                        現在の暗号キー (共有/復元用)
+                    </p>
+                    <div id="generated_cipher_key" 
+                        class="font-mono text-xs text-blue-800 select-all break-all cursor-pointer hover:bg-blue-50 p-1 rounded transition duration-100"
+                        title="クリックしてキーをコピー (座標名をクリックして編集)" onclick="copyGeneratedKey()">
+                        <!-- JSでキーが挿入されます -->
+                    </div>
+                </div>
+
+                <div class="flex flex-col sm:flex-row gap-2 mb-4">
+                    <input type="text" id="input_cipher_key" 
+                        placeholder="キーを入力して座標を復元"
+                        class="flex-grow p-3 border-2 border-gray-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-yellow-600">
+                    <button id="load_key_button" onclick="handleLoadKey()"
+                        class="key-btn text-white font-bold py-3 px-4 rounded-lg shadow transition duration-200 hover:opacity-90 active:opacity-100 focus:outline-none focus:ring-4 focus:ring-yellow-300 w-full sm:w-auto">
+                        キーから設定
+                    </button>
+                </div>
+                
+                <!-- 暗号表の表示と編集 -->
+                <div class="overflow-x-auto">
+                    <table class="coordinate-table min-w-full divide-y divide-gray-200 border border-gray-300 rounded-lg text-center">
+                        <thead id="cipher_head" class="bg-cyan-100">
+                            <!-- JSでヘッダーが挿入されます -->
+                        </thead>
+                        <tbody id="cipher_body" class="bg-white divide-y divide-gray-200">
+                            <!-- JSで表が挿入されます -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+    </div>
+
+    <script>
+        // --- 定数定義 ---
+        
+        // 12行10列 (120マス) の暗号表。
+        const FIXED_CIPHER_CONTENTS = [
+            // 1. 平仮名あ行〜た行 (清音)
+            ['あ', 'い', 'う', 'え', 'お', 'か', 'き', 'く', 'け', 'こ'], 
+            ['さ', 'し', 'す', 'せ', 'そ', 'た', 'ち', 'つ', 'て', 'と'], 
+            // 3. な行〜ま行 (清音)
+            ['な', 'に', 'ぬ', 'ね', 'の', 'は', 'ひ', 'ふ', 'へ', 'ほ'], 
+            ['ま', 'み', 'む', 'め', 'も', 'や', 'ゆ', 'よ', 'ら', 'り'], 
+            // 5. 濁音/半濁音 (1/3)
+            ['る', 'れ', 'ろ', 'わ', 'を', 'ん', 'が', 'ぎ', 'ぐ', 'げ'], 
+            ['ご', 'ざ', 'じ', 'ず', 'ぜ', 'ぞ', 'だ', 'ぢ', 'づ', 'で'], 
+            // 7. 濁音/半濁音 (2/3)
+            ['ど', 'ば', 'び', 'ぶ', 'べ', 'ぼ', 'ぱ', 'ぴ', 'ぷ', 'ぺ'], 
+            ['ぽ', 'ー', '。', '、', '「', '」', '！', '？', ' ', ''], // 8. 記号 + 空き
+            
+            // 9. 数字
+            ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], 
+            
+            // 10. アルファベット大文字 A-J
+            ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'], 
+            
+            // 11. アルファベット大文字 K-T
+            ['K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T'], 
+            
+            // 12. アルファベット大文字 U-Z (空き4マス)
+            ['U', 'V', 'W', 'X', 'Y', 'Z', '', '', '', ''], 
+        ];
+
+        // 小文字平仮名から清音平仮名へのマッピング (促音'っ'を'つ'に追加)
+        const SMALL_TO_BIG_MAP = {
+            'ぁ': 'あ', 'ぃ': 'い', 'ぅ': 'う', 'ぇ': 'え', 'ぉ': 'お',
+            'ゃ': 'や', 'ゅ': 'ゆ', 'ょ': 'よ',
+            'っ': 'つ' // 促音 'っ' を 'つ' にマッピング（ここを修正）
+        };
+
+        // アルファベット小文字から大文字へのマッピング
+        const SMALL_ALPHA_TO_BIG_ALPHA_MAP = {};
+        for (let i = 0; i < 26; i++) {
+            const small = String.fromCharCode('a'.charCodeAt(0) + i);
+            const big = String.fromCharCode('A'.charCodeAt(0) + i);
+            SMALL_ALPHA_TO_BIG_ALPHA_MAP[small] = big;
+        }
+
+        // 全ての変換ルールを統合 (小文字平仮名/促音 -> 清音、小文字アルファベット -> 大文字)
+        const FULL_CHAR_MAPPING = { ...SMALL_TO_BIG_MAP, ...SMALL_ALPHA_TO_BIG_ALPHA_MAP };
+
+
+        const NUM_ROWS = FIXED_CIPHER_CONTENTS.length; // 12
+        const NUM_COLS = FIXED_CIPHER_CONTENTS[0].length; // 10
+        const STORAGE_KEY = 'coordinateCipherKey'; // localStorageで使用するキー
+
+        // DOM要素の取得
+        const outputDiv = document.getElementById('output_text');
+        const inputArea = document.getElementById('main_input_text');
+        const copyButton = document.getElementById('copy_button');
+        const messageArea = document.getElementById('message_area');
+        const cipherHead = document.getElementById('cipher_head');
+        const cipherBody = document.getElementById('cipher_body');
+        const generatedKeyDiv = document.getElementById('generated_cipher_key');
+        const inputCipherKey = document.getElementById('input_cipher_key');
+        const keyConfigDetails = document.getElementById('key_config_details');
+        const toggleIcon = document.getElementById('toggle_icon');
+
+        // デフォルトの座標名 (12行に対応)
+        let currentRowCoords = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C'];
+        let currentColCoords = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+
+        // 現在使用中の暗号マッピング (文字 -> 座標) と復号マッピング (座標 -> 文字)
+        let ENCODE_MAP = {};
+        let DECODE_MAP = {};
+        
+        /**
+         * メッセージを表示する
+         */
+        function showMessage(msg, isError = false) {
+            messageArea.innerHTML = `<span class="font-medium ${isError ? 'text-red-600' : 'text-green-600'}">${msg}</span>`;
+            setTimeout(() => {
+                messageArea.textContent = '';
+            }, 5000); // エラーメッセージを長めに表示
+        }
+        
+        /**
+         * キー設定の表示/非表示を切り替える
+         */
+        function toggleKeyConfig() {
+            const isHidden = keyConfigDetails.classList.contains('hidden');
+            if (isHidden) {
+                keyConfigDetails.classList.remove('hidden');
+                toggleIcon.textContent = '▲';
+            } else {
+                keyConfigDetails.classList.add('hidden');
+                toggleIcon.textContent = '▼';
+            }
+        }
+
+        /**
+         * 現在の座標設定から暗号キー（共有用文字列）を生成する
+         * @returns {string} - 「行座標名,列座標名」の形式のキー
+         */
+        function generateKey() {
+            const rowKey = currentRowCoords.join('');
+            const colKey = currentColCoords.join('');
+            return `${rowKey},${colKey}`;
+        }
+        
+        /**
+         * 現在の暗号キー設定をローカルストレージに保存する
+         */
+        function saveCipherConfig() {
+            try {
+                const key = generateKey();
+                localStorage.setItem(STORAGE_KEY, key);
+            } catch (e) {
+                console.error("ローカルストレージへの保存に失敗しました", e);
+            }
+        }
+        
+        /**
+         * ローカルストレージから暗号キー設定を読み込み、適用する
+         */
+        function loadCipherConfig() {
+            try {
+                const storedKey = localStorage.getItem(STORAGE_KEY);
+                if (storedKey) {
+                    const parts = storedKey.split(',');
+                    if (parts.length === 2) {
+                         const newRowKey = parts[0].trim();
+                         const newColKey = parts[1].trim();
+
+                         // 行と列の長さが現在の表サイズと一致するか確認
+                         if (newRowKey.length === NUM_ROWS && newColKey.length === NUM_COLS) {
+                            currentRowCoords = newRowKey.split('');
+                            currentColCoords = newColKey.split('');
+                            return true;
+                         }
+                    }
+                }
+            } catch (e) {
+                console.error("ローカルストレージからの読み込みに失敗しました", e);
+            }
+            return false; // 読み込み失敗またはキーなし
+        }
+
+        /**
+         * 座標設定が有効かチェックし、マップを更新し、キーを更新する
+         * @returns {boolean} - 設定が有効かどうか
+         */
+        function updateCipherConfig() {
+            // 1. **軸内重複チェック** (必須)
+            const uniqueRowCoords = new Set(currentRowCoords);
+            let isValid = true;
+            let errorMessage = '';
+
+            if (uniqueRowCoords.size !== currentRowCoords.length) {
+                errorMessage = `エラー: 行座標の文字が重複しています。(${currentRowCoords.length}文字必要)`;
+                isValid = false;
+            }
+
+            const uniqueColCoords = new Set(currentColCoords);
+            if (uniqueColCoords.size !== currentColCoords.length) {
+                if (isValid) { 
+                     errorMessage = `エラー: 列座標の文字が重複しています。(${currentColCoords.length}文字必要)`;
+                } else {
+                     errorMessage = 'エラー: 行と列の両方に座標の重複があります。';
+                }
+                isValid = false;
+            }
+            
+            // 2. **行と列の間の重複チェック** (警告)
+            const combinedCoords = [...currentRowCoords, ...currentColCoords];
+            if (isValid && new Set(combinedCoords).size !== combinedCoords.length) {
+                showMessage('⚠ 警告: 行と列の座標名に重複があります。混同を避けるため修正を推奨します。', false);
+            }
+
+            // エラーがある場合、マップの生成は停止
+            if (!isValid) {
+                showMessage(errorMessage, true);
+                generateCipherTable(false); // エラー状態で描画
+                generatedKeyDiv.textContent = 'エラーのためキーを生成できません';
+                return false;
+            }
+            
+            // マッピングの再構築 (大文字/清音の暗号表の構築)
+            ENCODE_MAP = {};
+            DECODE_MAP = {};
+
+            FIXED_CIPHER_CONTENTS.forEach((row, rowIndex) => {
+                const rowCoord = currentRowCoords[rowIndex];
+                row.forEach((char, colIndex) => {
+                    if (char) {
+                        const colCoord = currentColCoords[colIndex];
+                        const coordinate = `${rowCoord}${colCoord}`; 
+                        
+                        ENCODE_MAP[char] = coordinate;
+                        DECODE_MAP[coordinate] = char; 
+                    }
+                });
+            });
+
+            // 変換ルール (小文字 -> 大文字/清音) をマッピングに追加
+            for (const [small, big] of Object.entries(FULL_CHAR_MAPPING)) {
+                // small文字（例: 'っ'）の座標として、big文字（例: 'つ'）の座標を割り当てる
+                if (ENCODE_MAP[big]) {
+                    ENCODE_MAP[small] = ENCODE_MAP[big];
+                }
+            }
+            
+            generateCipherTable(true); // 正常な座標付きで描画
+            generatedKeyDiv.textContent = generateKey(); // キーを更新
+            saveCipherConfig(); // 設定が有効になった時点でローカルに保存
+            return true;
+        }
+
+        /**
+         * 暗号表をHTMLテーブルに生成し直す
+         */
+        function generateCipherTable(showCoordinates = true) {
+            // ヘッダーの生成
+            let headHtml = '<tr><th class="px-3 py-2 text-xs font-medium text-gray-500 uppercase tracking-wider bg-cyan-200 border-r border-gray-300"> </th>';
+            currentColCoords.forEach((coord, index) => {
+                // 列座標を編集可能にする
+                headHtml += `<th class="px-3 py-2 text-xs font-medium text-gray-800 uppercase tracking-wider border-r border-gray-300">
+                                <div class="editable-coord" data-type="col" data-index="${index}" contenteditable="true">${coord}</div>
+                             </th>`;
+            });
+            headHtml += '</tr>';
+            cipherHead.innerHTML = headHtml;
+
+            // ボディの生成
+            cipherBody.innerHTML = '';
+            FIXED_CIPHER_CONTENTS.forEach((row, rowIndex) => {
+                const rowCoord = currentRowCoords[rowIndex];
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-cyan-50 transition duration-100';
+
+                // 行座標セルを編集可能にする
+                const rowHeader = document.createElement('th');
+                rowHeader.className = 'px-3 py-2 whitespace-nowrap text-xs font-semibold text-gray-800 bg-cyan-100 border-r border-gray-300';
+                rowHeader.innerHTML = `<div class="editable-coord" data-type="row" data-index="${rowIndex}" contenteditable="true">${rowCoord}</div>`;
+                tr.appendChild(rowHeader);
+
+                // 文字セル
+                row.forEach((char) => {
+                    const td = document.createElement('td');
+                    td.className = 'px-3 py-2 whitespace-nowrap text-xs text-gray-700 border-r border-gray-200';
+                    
+                    // 座標も表示 (設定が有効な場合のみ)
+                    let coordinate = '';
+                    if (showCoordinates && char) {
+                        coordinate = ENCODE_MAP[char] || '';
+                    }
+                    
+                    td.innerHTML = `<div>${char || ''}</div><div class="text-xs text-teal-600 font-bold">${coordinate}</div>`;
+                    tr.appendChild(td);
+                });
+                cipherBody.appendChild(tr);
+            });
+        }
+        
+        /**
+         * 暗号表の座標名を編集する
+         */
+        function handleCoordEdit(event) {
+            const div = event.target.closest('.editable-coord');
+            if (!div) return;
+
+            const type = div.dataset.type;
+            const index = parseInt(div.dataset.index);
+            
+            // 編集中のクラスをトグル
+            div.classList.toggle('editing', event.type === 'focus');
+
+            if (event.type === 'blur' || (event.type === 'keydown' && event.key === 'Enter')) {
+                div.blur();
+                event.preventDefault(); // Enterキーの改行を防ぐ
+                
+                let newValue = div.textContent.trim().substring(0, 1); // 1文字のみ許可
+
+                // 空の場合は現在の値に戻す
+                if (!newValue) {
+                    newValue = (type === 'row' ? currentRowCoords : currentColCoords)[index];
+                    div.textContent = newValue;
+                    showMessage('座標名は1文字以上入力してください。', true);
+                    return;
+                }
+                
+                // 値を一時的に更新し、重複チェックを行う
+                const originalValue = (type === 'row' ? currentRowCoords : currentColCoords)[index];
+                
+                if (type === 'row') {
+                    currentRowCoords[index] = newValue;
+                } else if (type === 'col') {
+                    currentColCoords[index] = newValue;
+                }
+                
+                // 暗号設定を更新し、表を再描画
+                if (!updateCipherConfig()) {
+                    // 軸内重複チェックで失敗した場合、元の値に戻して再描画
+                    if (type === 'row') {
+                        currentRowCoords[index] = originalValue;
+                    } else if (type === 'col') {
+                        currentColCoords[index] = originalValue;
+                    }
+                    // 元の値に戻した上で、エラー状態の表示を再トリガー
+                    updateCipherConfig(); 
+                }
+            }
+        }
+        
+        /**
+         * 暗号キーを解析し、座標設定をロードする
+         */
+        function handleLoadKey() {
+            const key = inputCipherKey.value.trim();
+            if (!key) {
+                showMessage('暗号キーを入力してください。', true);
+                return;
+            }
+
+            const parts = key.split(',');
+            if (parts.length !== 2) {
+                showMessage('無効なキー形式です。「行座標名,列座標名」の形式で入力してください。', true);
+                return;
+            }
+
+            const newRowKey = parts[0].trim();
+            const newColKey = parts[1].trim();
+
+            if (newRowKey.length !== NUM_ROWS || newColKey.length !== NUM_COLS) {
+                showMessage(`キーの長さが不正です。行は${NUM_ROWS}文字、列は${NUM_COLS}文字である必要があります。`, true);
+                return;
+            }
+
+            // 新しい座標配列を設定
+            const tempRowCoords = newRowKey.split('');
+            const tempColCoords = newColKey.split('');
+
+            // 軸内重複チェック (ロード前のチェック)
+            if (new Set(tempRowCoords).size !== tempRowCoords.length || new Set(tempColCoords).size !== tempColCoords.length) {
+                showMessage('キーに軸内での重複文字が含まれています。有効なキーを入力してください。', true);
+                return;
+            }
+
+            // 座標を正式に更新
+            currentRowCoords = tempRowCoords;
+            currentColCoords = tempColCoords;
+            
+            // UIと設定を更新
+            updateCipherConfig();
+            showMessage('暗号キーに基づいて座標を設定しました。');
+            inputCipherKey.value = ''; // 入力フィールドをクリア
+        }
+
+        /**
+         * 現在表示されている暗号キーをコピーする
+         */
+        function copyGeneratedKey() {
+            const textToCopy = generatedKeyDiv.textContent;
+            if (textToCopy && textToCopy !== 'エラーのためキーを生成できません') {
+                const tempTextArea = document.createElement('textarea');
+                tempTextArea.value = textToCopy;
+                document.body.appendChild(tempTextArea);
+                tempTextArea.select();
+                
+                try {
+                    document.execCommand('copy');
+                    showMessage('暗号キーをコピーしました！');
+                } catch (err) {
+                    showMessage('コピーに失敗しました。手動でコピーしてください。', true);
+                }
+                
+                document.body.removeChild(tempTextArea);
+            }
+        }
+        
+        /**
+         * テキストを座標暗号に変換する (暗号化)
+         */
+        function encrypt(text) {
+            if (!updateCipherConfig()) return 'エラー: 座標設定を修正してください。';
+
+            let result = [];
+            for (const char of text) {
+                // ENCODE_MAPには、小文字平仮名/促音や小文字アルファベットに対するマッピングも含まれている
+                const coordinate = ENCODE_MAP[char];
+                
+                if (coordinate) {
+                    result.push(coordinate);
+                }
+                // マップにない文字はスキップ
+            }
+            return result.join(' ');
+        }
+        
+        /**
+         * 座標暗号を平仮名に復号する (デコード)
+         */
+        function decrypt(coordsText) {
+            if (!updateCipherConfig()) return 'エラー: 無効な座標設定です。';
+
+            // 1. 全ての空白、句読点、記号を削除し、純粋な座標文字の羅列にする
+            const combinedString = coordsText.replace(/[\s\p{P}\p{S}]/gu, ''); 
+            
+            // 2. 2文字ずつ配列に分割（例: "A1B2C3" -> ["A1", "B2", "C3"]）
+            const coordsArray = combinedString.match(/.{1,2}/g) || [];
+            
+            // 3. 2文字でない最後のペアは警告
+            if (combinedString.length % 2 !== 0 && combinedString.length > 0) {
+                 showMessage('警告: 入力された暗号座標の文字数が奇数です。ペアにならない最後の1文字は無視されました。', true);
+            }
+
+            // 4. 2文字ペアのみを処理対象とする
+            const validCoordsArray = coordsArray.filter(coord => coord.length === 2);
+            
+            let result = [];
+            let errorFlag = false;
+            let successFlag = false; 
+
+            for (const coord of validCoordsArray) {
+                // DECODE_MAPには、暗号表の文字（大文字、清音）のみが含まれている
+                const char = DECODE_MAP[coord];
+                
+                if (char) {
+                    result.push(char);
+                    successFlag = true;
+                } else {
+                    // 対応する文字がない場合
+                    result.push(`[${coord}? ]`); // エラー箇所をマーク
+                    errorFlag = true;
+                }
+            }
+            
+            if (errorFlag) {
+                showMessage('復号できなかった座標がありました ( [座標? ] で表示)。暗号表の座標設定が合っているか確認してください。', true);
+            }
+            
+            // 復号結果が空で、かつ2文字の入力があった場合のエラー
+            if (!successFlag && combinedString.length >= 2) {
+                 showMessage('エラー: 入力された座標が現在の暗号表と一致しませんでした。キーを確認してください。', true);
+                 return 'エラー: 復号に失敗しました。キーを確認してください。';
+            }
+            
+            // 復号結果が空で入力がなかった場合は、単に空文字を返す
+            if (!successFlag && combinedString.length === 0) {
+                return '';
+            }
+
+            return result.join('');
+        }
+
+        /**
+         * 暗号化処理を実行 (ボタンクリック用)
+         */
+        function handleEncode() {
+            const input = inputArea.value;
+            const encryptedText = encrypt(input);
+
+            outputDiv.textContent = encryptedText;
+            updateCopyButton(encryptedText);
+            
+            if (!encryptedText.includes('エラー') && encryptedText.length > 0) {
+                showMessage('暗号化が完了しました。');
+            } else if (encryptedText.includes('エラー')) {
+                // エラーメッセージは updateCipherConfig から表示される
+            }
+        }
+
+        /**
+         * 復号処理を実行 (ボタンクリック用)
+         */
+        function handleDecode() {
+            const input = inputArea.value;
+            const decryptedText = decrypt(input);
+
+            outputDiv.textContent = decryptedText;
+            updateCopyButton(decryptedText);
+            
+            if (decryptedText.includes('エラー')) {
+                // エラーメッセージは decrypt から表示される
+            } else if (!decryptedText.includes('[? ]') && decryptedText.length > 0) {
+                 showMessage('復号が完了しました。');
+            }
+        }
+        
+        /**
+         * コピーボタンの状態を更新する
+         */
+        function updateCopyButton(output) {
+            const hasError = output.includes('エラー') || output.includes('[? ]');
+            copyButton.disabled = output.length === 0 || hasError;
+        }
+
+        /**
+         * 結果のテキストをクリップボードにコピーする
+         */
+        function handleCopy() {
+            let textToCopy = outputDiv.textContent;
+
+            if (textToCopy) {
+                // クリップボードへのコピー（execCommandを使用）
+                const tempTextArea = document.createElement('textarea');
+                tempTextArea.value = textToCopy;
+                document.body.appendChild(tempTextArea);
+                tempTextArea.select();
+                
+                try {
+                    document.execCommand('copy');
+                    showMessage('コピーしました！');
+                } catch (err) {
+                    showMessage('コピーに失敗しました。手動でコピーしてください。', true);
+                }
+                
+                document.body.removeChild(tempTextArea);
+            }
+        }
+        
+        // --- 初期化処理 ---
+        
+        // 座標編集リスナー
+        document.addEventListener('focus', handleCoordEdit, true);
+        document.addEventListener('blur', handleCoordEdit, true);
+        document.addEventListener('keydown', handleCoordEdit, true);
+        
+        // グローバル関数として公開
+        window.handleLoadKey = handleLoadKey;
+        window.copyGeneratedKey = copyGeneratedKey;
+        window.handleEncode = handleEncode; 
+        window.handleDecode = handleDecode; 
+        window.handleCopy = handleCopy; 
+        window.toggleKeyConfig = toggleKeyConfig;
+        
+        // ローカルストレージからの設定読み込みを試行し、失敗した場合はデフォルト設定でUIを更新
+        loadCipherConfig();
+        updateCipherConfig();
+    </script>
+</body>
+</html>
+
